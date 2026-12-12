@@ -1,0 +1,11 @@
+// Signing and bundle ID for the app. Set your own in ios/Local.xcconfig, which this reads when it
+// exists and git ignores:
+//
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   BUNDLE_ID_PREFIX = com.yourname
+//
+// Your team ID is under Membership in your Apple Developer account, or in Xcode's Accounts settings.
+BUNDLE_ID_PREFIX = com.example
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

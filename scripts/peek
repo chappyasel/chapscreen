@@ -1,0 +1,87 @@
+#!/bin/zsh
+# peek: one still of a Mac's screen, read-only, through its chapscreen helper on the tailnet.
+#
+#   peek <mac> [out.jpg] [--width N]   save a JPEG (default 1600 px wide) and print its path
+#   peek list                          the Macs it knows
+#
+# <mac> is a key, label or name from chapscreen's config.json: $CHAPSCREEN_CONFIG, else
+# ~/.config/chapscreen/config.json, which scripts/mac.sh deploy installs with this script as
+# ~/.local/bin/peek. It never clicks or types. Each Mac's helper logs every peek, with who asked,
+# to ~/.local/state/chapscreen/peeks.jsonl.
+set -euo pipefail
+config=${CHAPSCREEN_CONFIG:-}
+for f in ${0:A:h}/../config.json ~/.config/chapscreen/config.json; do
+  [[ -z $config && -f $f ]] && config=$f
+done
+[[ -n $config ]] || { print -u2 "peek: no ~/.config/chapscreen/config.json (scripts/mac.sh deploy installs it)"; exit 2; }
+# Prints the tailnet name, then the Macs as JSON, from the config: its "macs", or the first of its
+# "hosts" files that exists. With no "tailnet", the tailscale CLI's MagicDNS suffix.
+read_config() {
+  /usr/bin/python3 - "$config" <<'PY'
+import json, os, shutil, subprocess, sys
+c = json.load(open(sys.argv[1]))
+macs = c.get("macs")
+if macs is None:
+    hosts = c.get("hosts") or []
+    for h in [hosts] if isinstance(hosts, str) else hosts:
+        if os.path.isfile(os.path.expanduser(h)):
+            macs = json.load(open(os.path.expanduser(h)))
+            break
+if not macs:
+    sys.exit("peek: %s lists no Macs" % sys.argv[1])
+tailnet = c.get("tailnet")
+if not tailnet:
+    cli = shutil.which("tailscale") or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+    try:
+        s = json.loads(subprocess.run([cli, "status", "--json"], capture_output=True, text=True, timeout=10).stdout)
+        tailnet = s.get("MagicDNSSuffix") or (s.get("CurrentTailnet") or {}).get("MagicDNSSuffix")
+    except Exception:
+        tailnet = None
+if not tailnet:
+    sys.exit("peek: no tailnet name: set \"tailnet\" in %s" % sys.argv[1])
+print(tailnet.strip("."))
+print(json.dumps(macs))
+PY
+}
+conf=$(read_config)
+tailnet=${conf%%$'\n'*}
+hosts=${conf#*$'\n'}
+usage() { print -u2 "usage: peek <mac> [out.jpg] [--width N] | peek list"; exit 2; }
+
+width=1600 mac= out=
+while (( $# )); do
+  case $1 in
+    --width|-w) width=${2:?}; shift 2 ;;
+    -h|--help) usage ;;
+    *) if [[ -z $mac ]]; then mac=$1; elif [[ -z $out ]]; then out=$1; else usage; fi; shift ;;
+  esac
+done
+[[ -n $mac ]] || usage
+
+if [[ $mac == list ]]; then
+  /usr/bin/python3 -c 'import json,sys
+for k,h in json.loads(sys.argv[1]).items():
+    if h.get("tailscale"): print("%-8s %-7s %s" % (h.get("label") or k, h.get("role","worker"), k))' "$hosts"
+  exit 0
+fi
+
+read -r ts label <<< "$(/usr/bin/python3 - "$hosts" $mac <<'PY'
+import json, sys
+hosts, want = json.loads(sys.argv[1]), sys.argv[2].lower()
+for k, h in hosts.items():
+    n = (h.get("name") or "").lower()
+    if want in {k.lower(), (h.get("label") or "").lower(), n, n.removeprefix("the ")} and h.get("tailscale"):
+        print(h["tailscale"], h.get("label") or k); break
+PY
+)"
+[[ -n ${ts:-} ]] || { print -u2 "peek: no Mac called $mac in $config"; exit 2; }
+out=${out:-${TMPDIR:-/tmp}/peek-${label:l}.jpg}
+by="$(scutil --get LocalHostName 2>/dev/null || hostname -s):${SUPERSET_WORKSPACE_ID:-${CLAUDE_SESSION_ID:-pid$PPID}}"
+code=$(curl -s -m 15 -o $out.part -w '%{http_code}' -G "https://$ts.$tailnet/peek.jpg" \
+  --data-urlencode "w=$width" --data-urlencode "by=$by")
+if [[ $code != 200 ]]; then
+  msg=$(head -c 300 $out.part 2>/dev/null || true); rm -f $out.part
+  print -u2 "peek: $label answered ${code/000/nothing}${msg:+: $msg}"; exit 1
+fi
+mv $out.part $out
+print -r -- $out

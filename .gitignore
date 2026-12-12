@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+dist/
+.scratch/
+web/macs.json
+# Your Macs (config.example.json shows the format).
+config.json
+__pycache__/

@@ -1,0 +1,6 @@
+{
+  "macs": {
+    "studio": {"label": "Studio", "role": "daily", "ssh": "studio", "tailscale": "studio", "symbol": "desktopcomputer", "hostnames": ["Studio"]},
+    "laptop": {"label": "Laptop", "ssh": "laptop", "tailscale": "laptop", "symbol": "laptopcomputer", "hostnames": ["Laptop"]}
+  }
+}

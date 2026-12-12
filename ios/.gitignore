@@ -1,0 +1,5 @@
+.build/
+Chapscreen.xcodeproj/
+Generated/
+# Your signing team and bundle ID prefix (Config.xcconfig shows the format).
+Local.xcconfig
